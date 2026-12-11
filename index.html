@@ -1,0 +1,138 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Corrida dos Memes</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#11152a;color:#f6f7ff;font:16px system-ui,sans-serif;min-height:100svh;display:grid;place-items:center;padding:18px}main{width:min(960px,100%)}header{display:flex;justify-content:space-between;align-items:center;gap:12px}h1{font-size:clamp(1.4rem,5vw,2.3rem);letter-spacing:-.05em}header p{color:#afbad7;text-align:right}#arena{position:relative;border:1px solid #566589;border-radius:20px;overflow:hidden;background:#cbe5e7;touch-action:manipulation}canvas{display:block;width:100%;height:clamp(340px,60svh,520px)}#overlay{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px;background:#11152ae8}#overlay[hidden]{display:none}h2{font-size:2rem;margin:0 0 12px}button{font:inherit;font-weight:800;border:0;border-radius:12px;padding:16px 22px;background:#c6ff61;color:#122112;cursor:pointer;touch-action:manipulation}button:disabled{opacity:.6}button:focus-visible{outline:3px solid white;outline-offset:4px}#jump{width:100%;margin-top:14px}footer{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#b4bfd7;font-size:.875rem}#pause{background:#28314c;color:white;padding:10px 16px}
+</style>
+<main><header><h1>Corrida dos Memes</h1><p>Pontos <strong id="score">0</strong><br>Recorde <strong id="best">0</strong></p></header>
+<div id="arena"><canvas id="game" aria-label="Jogo de corrida. Toque em Pular ou pressione espaço para saltar os obstáculos."></canvas><div id="overlay"><h2 id="title">Pula esse meme!</h2><p id="message">Toque para saltar. Quanto mais longe, mais rápido.</p><button id="start" disabled>Carregando fotos…</button></div></div>
+<button id="jump">PULAR</button><footer><p>Toque na pista ou use espaço / ↑</p><button id="pause">Pausar</button></footer></main>
+<script>
+const canvas = document.querySelector('#game');
+const ctx = canvas.getContext('2d');
+const overlay = document.querySelector('#overlay');
+const title = document.querySelector('#title');
+const message = document.querySelector('#message');
+const start = document.querySelector('#start');
+const scoreLabel = document.querySelector('#score');
+const bestLabel = document.querySelector('#best');
+const pauseButton = document.querySelector('#pause');
+const playerImage = new Image();
+const obstacleImage = new Image();
+let ready = false, state = 'ready', width = 800, height = 420;
+let y = 0, velocity = 0, distance = 0, elapsed = 0, nextSpawn = 1.6;
+let obstacles = [], last = 0, record = 0;
+try { record = Number(localStorage.getItem('meme-run-record')) || 0; } catch {}
+bestLabel.textContent = record;
+function resize() {
+  width = canvas.clientWidth;
+  height = canvas.clientHeight;
+  const scale = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+}
+new ResizeObserver(resize).observe(canvas);
+function begin() {
+  if (!ready) return;
+  if (state !== 'paused') {
+    y = 0; velocity = 0; distance = 0; elapsed = 0;
+    obstacles = []; nextSpawn = 1.6;
+  }
+  state = 'running'; overlay.hidden = true;
+  pauseButton.textContent = 'Pausar';
+}
+function jump() {
+  if (state !== 'running') return;
+  if (y === 0) velocity = 690;
+}
+function pause() {
+  if (state === 'paused') { begin(); return; }
+  if (state !== 'running') return;
+  state = 'paused';
+  overlay.hidden = false; title.textContent = 'Pausa';
+  message.textContent = 'Sua corrida continua daqui.';
+  start.textContent = 'Continuar'; pauseButton.textContent = 'Continuar';
+}
+function finish() {
+  state = 'over';
+  const points = Math.floor(distance / 18);
+  record = Math.max(record, points);
+  try { localStorage.setItem('meme-run-record', String(record)); } catch {}
+  bestLabel.textContent = record;
+  title.textContent = 'O meme te pegou!';
+  message.textContent = points + ' pontos. Bora tentar de novo?';
+  start.textContent = 'Jogar novamente'; overlay.hidden = false;
+}
+start.onclick = begin;
+document.querySelector('#jump').onclick = jump;
+canvas.onpointerdown = jump;
+pauseButton.onclick = pause;
+document.addEventListener('keydown', event => {
+  if (event.code === 'Space' || event.code === 'ArrowUp') {
+    event.preventDefault();
+    if (event.repeat) return;
+    if (state === 'running') jump(); else begin();
+  }
+  if (event.code === 'Escape') pause();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state === 'running') pause();
+});
+function update(dt) {
+  const speed = Math.min(245 + elapsed * 2.6, 410);
+  elapsed += dt; distance += speed * dt;
+  if (y > 0 || velocity > 0) {
+    velocity -= 1750 * dt;
+    y = Math.max(0, y + velocity * dt);
+    if (y === 0) velocity = 0;
+  }
+  nextSpawn -= dt;
+  if (nextSpawn <= 0) {
+    obstacles.push({x: width + 70, w: 42, h: 62 + Math.random() * 14});
+    nextSpawn = 1.25 + Math.random() * .65;
+  }
+  const px = Math.min(82, width * .18);
+  for (const obstacle of obstacles) {
+    obstacle.x -= speed * dt;
+    if (px + 23 > obstacle.x + 6 && px - 23 < obstacle.x + obstacle.w - 6 &&
+        y + 8 < obstacle.h - 5 && y + 58 > 0) {
+      finish(); break;
+    }
+  }
+  obstacles = obstacles.filter(obstacle => obstacle.x + obstacle.w > -20);
+  scoreLabel.textContent = Math.floor(distance / 18);
+}
+function draw() {
+  const ground = height - 65;
+  ctx.fillStyle = '#d9f0eb'; ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = '#a2d4c6';
+  for (let i = 0; i < 7; i++) {
+    const x = i * 190 - (distance * .15 % 190);
+    ctx.beginPath(); ctx.arc(x, ground, 130, Math.PI, 0); ctx.fill();
+  }
+  ctx.fillStyle = '#263b3c'; ctx.fillRect(0, ground, width, 3);
+  ctx.fillStyle = '#aac7b7'; ctx.fillRect(0, ground + 3, width, 65);
+  ctx.fillStyle = '#718f7e';
+  for (let i = 0; i < width / 40 + 2; i++) ctx.fillRect(i * 40 - distance % 40, ground + 24, 16, 3);
+  if (!ready) return;
+  const px = Math.min(82, width * .18);
+  const bob = y === 0 && state === 'running' ? Math.sin(elapsed * 23) * 2 : 0;
+  ctx.save(); ctx.beginPath(); ctx.arc(px, ground - y - 32 + bob, 31, 0, Math.PI * 2); ctx.clip();
+  ctx.drawImage(playerImage, 260, 590, 500, 720, px - 32, ground - y - 65 + bob, 64, 70);
+  ctx.restore();
+  ctx.strokeStyle = '#263b3c'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(px, ground - y - 32 + bob, 31, 0, Math.PI * 2); ctx.stroke();
+  for (const obstacle of obstacles) {
+    ctx.drawImage(obstacleImage, 24, 250, 560, 830, obstacle.x, ground - obstacle.h, obstacle.w, obstacle.h);
+  }
+}
+function frame(now) {
+  const dt = Math.min((now - last) / 1000 || 0, .035); last = now;
+  if (state === 'running') update(dt);
+  draw(); requestAnimationFrame(frame);
+}
+Promise.all([new Promise((resolve, reject) => { playerImage.onload = resolve; playerImage.onerror = reject; playerImage.src = 'jogador.png'; }),
+new Promise((resolve, reject) => { obstacleImage.onload = resolve; obstacleImage.onerror = reject; obstacleImage.src = 'obstaculo.webp'; })])
+.then(() => { ready = true; start.disabled = false; start.textContent = 'Começar'; })
+.catch(() => { message.textContent = 'Falha ao carregar as fotos. Recarregue a página.'; });
+resize(); requestAnimationFrame(frame);
+</script></html>
